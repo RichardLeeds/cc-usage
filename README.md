@@ -1,5 +1,7 @@
 # CC Usage — Claude Code Token Dashboard
 
+**[English](./README.md) | [中文](./README.zh.md)**
+
 > Because staring at your bank account is scary, but at least this dashboard is pretty.
 
 A local Electron desktop app that reads your Claude Code session data and turns it into a beautiful, obsessive breakdown of exactly how much you've been spending on AI to write code that you could have written yourself (but slower, and with more suffering).
@@ -87,14 +89,14 @@ If Anthropic changes their pricing and this table is wrong, that's a great excus
 ## Building a distributable
 
 ```bash
-# Package for your current platform
-npm run package
-
-# Build installers
+# macOS — builds a .dmg installer
 npm run make
+
+# Or just package without installer
+npm run package
 ```
 
-Output goes to `out/`. Works on macOS, Windows, and Linux (though Linux users already know how to compile things from source and don't need instructions).
+Output goes to `out/`. On macOS you get a `.dmg`. On Windows a Squirrel installer. On Linux `.deb` and `.rpm`. Works on all three (though Linux users already know how to compile things from source and don't need instructions).
 
 ---
 
