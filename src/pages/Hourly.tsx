@@ -4,13 +4,15 @@ import type { AggregatedData } from '../lib/types';
 import Card from '../components/ui/Card';
 import StatCard from '../components/ui/StatCard';
 import { fmt$, fmtTokens, Empty } from '../components/ui/helpers';
+import { useT } from '../i18n/LocaleContext';
 
 interface Props { data: AggregatedData | null }
 
 export default function Hourly({ data }: Props) {
+  const t = useT();
   const [metric, setMetric] = useState<'cost' | 'tokens'>('cost');
 
-  if (!data) return <Empty message="Loading..." />;
+  if (!data) return <Empty message={t('app.loadingShort')} />;
 
   const chartData = data.hourly.map(h => ({
     hour: `${String(h.hour).padStart(2, '0')}:00`,
@@ -21,25 +23,22 @@ export default function Hourly({ data }: Props) {
   const maxVal = Math.max(...chartData.map(d => d.value), 0.0001);
   const peakHour = data.hourly.reduce((best, h) => h.cost > best.cost ? h : best, data.hourly[0]);
   const totalActive = data.hourly.filter(h => h.cost > 0).length;
-  const avgPerActiveHour = totalActive > 0
-    ? data.hourly.filter(h => h.cost > 0).reduce((s, h) => s + h.cost, 0) / totalActive
-    : 0;
 
-  // Work hours (9-18) vs off hours
   const workCost = data.hourly.filter(h => h.hour >= 9 && h.hour < 18).reduce((s, h) => s + h.cost, 0);
   const offCost = data.hourly.filter(h => h.hour < 9 || h.hour >= 18).reduce((s, h) => s + h.cost, 0);
+  const totalCost = workCost + offCost || 1;
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 14 }}>
-        <StatCard label="Peak Hour" value={`${String(peakHour?.hour ?? 0).padStart(2, '0')}:00`} sub={peakHour ? fmt$(peakHour.cost) : '-'} color="var(--yellow)" />
-        <StatCard label="Active Hours" value={`${totalActive}/24`} sub="hours with usage" />
-        <StatCard label="Work Hours (9-18)" value={fmt$(workCost)} sub={`${((workCost / (workCost + offCost || 1)) * 100).toFixed(0)}% of total`} />
-        <StatCard label="Off Hours" value={fmt$(offCost)} sub={`${((offCost / (workCost + offCost || 1)) * 100).toFixed(0)}% of total`} />
+        <StatCard label={t('hourly.peakHour')} value={`${String(peakHour?.hour ?? 0).padStart(2, '0')}:00`} sub={peakHour ? fmt$(peakHour.cost) : '-'} color="var(--yellow)" />
+        <StatCard label={t('hourly.activeHours')} value={`${totalActive}/24`} sub={t('hourly.activeHours.sub')} />
+        <StatCard label={t('hourly.workHours')} value={fmt$(workCost)} sub={t('hourly.offHours.subPct', { pct: ((workCost / totalCost) * 100).toFixed(0) })} />
+        <StatCard label={t('hourly.offHours')} value={fmt$(offCost)} sub={t('hourly.offHours.subPct', { pct: ((offCost / totalCost) * 100).toFixed(0) })} />
       </div>
 
       <Card
-        title="24-Hour Distribution"
+        title={t('hourly.distribution')}
         action={
           <div style={{ display: 'flex', gap: 4 }}>
             {(['cost', 'tokens'] as const).map(m => (
@@ -48,7 +47,7 @@ export default function Hourly({ data }: Props) {
                 borderColor: metric === m ? 'var(--accent)' : 'var(--border)',
                 background: metric === m ? 'var(--accent)' : 'transparent',
                 color: metric === m ? '#fff' : 'var(--text2)', fontSize: 11, cursor: 'pointer',
-              }}>{m === 'cost' ? 'Cost' : 'Tokens'}</button>
+              }}>{m === 'cost' ? t('daily.metric.cost') : t('daily.metric.tokens')}</button>
             ))}
           </div>
         }
@@ -61,7 +60,7 @@ export default function Hourly({ data }: Props) {
               tickFormatter={v => metric === 'cost' ? `$${v}` : `${v}K`} width={50} />
             <Tooltip
               contentStyle={{ background: 'var(--bg3)', border: '1px solid var(--border)', borderRadius: 6, fontSize: 12 }}
-              formatter={(v: number) => metric === 'cost' ? [`$${v}`, 'Cost'] : [`${v}K`, 'Tokens']}
+              formatter={(v: number) => metric === 'cost' ? [`$${v}`, t('daily.tooltip.cost')] : [`${v}K`, t('daily.tooltip.tokens')]}
             />
             <Bar dataKey="value" radius={[3, 3, 0, 0]}>
               {chartData.map((entry, i) => (
@@ -72,7 +71,7 @@ export default function Hourly({ data }: Props) {
         </ResponsiveContainer>
       </Card>
 
-      <Card title="Hourly Detail Table">
+      <Card title={t('hourly.detailTable')}>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(6, 1fr)', gap: 8 }}>
           {data.hourly.map(h => (
             <div key={h.hour} style={{

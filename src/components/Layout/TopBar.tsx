@@ -1,6 +1,8 @@
 import React from 'react';
 import type { DateRangeValue } from '../../lib/types';
 import { format } from 'date-fns';
+import { useLocale, useT } from '../../i18n/LocaleContext';
+import type { TranslationKey } from '../../i18n/en';
 
 interface Props {
   loading: boolean;
@@ -10,15 +12,19 @@ interface Props {
   loadedAt?: string;
 }
 
-const RANGES: { label: string; value: DateRangeValue['type'] }[] = [
-  { label: 'Today', value: 'today' },
-  { label: '7d', value: '7d' },
-  { label: '30d', value: '30d' },
-  { label: '90d', value: '90d' },
-  { label: 'All', value: 'all' },
+const RANGES: { labelKey: TranslationKey; value: DateRangeValue['type'] }[] = [
+  { labelKey: 'top.range.today', value: 'today' },
+  { labelKey: 'top.range.7d',    value: '7d' },
+  { labelKey: 'top.range.30d',   value: '30d' },
+  { labelKey: 'top.range.90d',   value: '90d' },
+  { labelKey: 'top.range.all',   value: 'all' },
 ];
 
 export default function TopBar({ loading, onRefresh, dateRange, onDateRangeChange, loadedAt }: Props) {
+  const t = useT();
+  const { locale, setLocale } = useLocale();
+  const noDrag = { WebkitAppRegion: 'no-drag' as React.CSSProperties['WebkitAppRegion'] };
+
   return (
     <header style={{
       height: 52,
@@ -32,7 +38,7 @@ export default function TopBar({ loading, onRefresh, dateRange, onDateRangeChang
       WebkitAppRegion: 'drag' as React.CSSProperties['WebkitAppRegion'],
     }}>
       <div style={{ flex: 1 }} />
-      <div style={{ display: 'flex', gap: 4, WebkitAppRegion: 'no-drag' as React.CSSProperties['WebkitAppRegion'] }}>
+      <div style={{ display: 'flex', gap: 4, ...noDrag }}>
         {RANGES.map(r => (
           <button
             key={r.value}
@@ -49,15 +55,41 @@ export default function TopBar({ loading, onRefresh, dateRange, onDateRangeChang
               fontWeight: dateRange.type === r.value ? 600 : 400,
             }}
           >
-            {r.label}
+            {t(r.labelKey)}
           </button>
         ))}
       </div>
       {loadedAt && (
-        <span style={{ fontSize: 11, color: 'var(--text2)', WebkitAppRegion: 'no-drag' as React.CSSProperties['WebkitAppRegion'] }}>
-          Updated {format(new Date(loadedAt), 'HH:mm:ss')}
+        <span style={{ fontSize: 11, color: 'var(--text2)', ...noDrag }}>
+          {t('top.updated', { time: format(new Date(loadedAt), 'HH:mm:ss') })}
         </span>
       )}
+      <div style={{
+        display: 'inline-flex',
+        border: '1px solid var(--border)',
+        borderRadius: 5,
+        overflow: 'hidden',
+        ...noDrag,
+      }}>
+        {(['en', 'zh'] as const).map(l => (
+          <button
+            key={l}
+            onClick={() => setLocale(l)}
+            style={{
+              padding: '4px 10px',
+              border: 'none',
+              background: locale === l ? 'var(--accent)' : 'transparent',
+              color: locale === l ? '#fff' : 'var(--text2)',
+              fontSize: 11,
+              fontWeight: locale === l ? 600 : 400,
+              cursor: 'pointer',
+              minWidth: 28,
+            }}
+          >
+            {l === 'en' ? 'EN' : '中'}
+          </button>
+        ))}
+      </div>
       <button
         onClick={onRefresh}
         disabled={loading}
@@ -69,10 +101,10 @@ export default function TopBar({ loading, onRefresh, dateRange, onDateRangeChang
           color: loading ? 'var(--text2)' : 'var(--text)',
           fontSize: 12,
           cursor: loading ? 'not-allowed' : 'pointer',
-          WebkitAppRegion: 'no-drag' as React.CSSProperties['WebkitAppRegion'],
+          ...noDrag,
         }}
       >
-        {loading ? '...' : '↻ Refresh'}
+        {loading ? t('top.refreshing') : t('top.refresh')}
       </button>
     </header>
   );

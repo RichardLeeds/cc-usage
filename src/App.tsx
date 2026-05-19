@@ -7,12 +7,16 @@ import Overview from './pages/Overview';
 import Daily from './pages/Daily';
 import Hourly from './pages/Hourly';
 import Projects from './pages/Projects';
+import ProjectDetail from './pages/ProjectDetail';
 import Models from './pages/Models';
 import Sessions from './pages/Sessions';
 import Trends from './pages/Trends';
 import Cache from './pages/Cache';
+import { useT } from './i18n/LocaleContext';
 
-export type Page = 'overview' | 'daily' | 'hourly' | 'projects' | 'models' | 'sessions' | 'trends' | 'cache';
+export type Page =
+  | 'overview' | 'daily' | 'hourly' | 'projects' | 'project-detail'
+  | 'models' | 'sessions' | 'trends' | 'cache';
 
 declare global {
   interface Window {
@@ -24,7 +28,9 @@ declare global {
 }
 
 export default function App() {
+  const t = useT();
   const [page, setPage] = useState<Page>('overview');
+  const [selectedProjectSlug, setSelectedProjectSlug] = useState<string | null>(null);
   const [data, setData] = useState<AggregatedData | null>(null);
   const [loading, setLoading] = useState(true);
   const [dateRange, setDateRange] = useState<DateRangeValue>({ type: '30d' });
@@ -49,20 +55,40 @@ export default function App() {
     }
   }, [dateRange, rawLines]);
 
-  const pages: Record<Page, React.ReactNode> = {
-    overview: <Overview data={data} />,
-    daily: <Daily data={data} />,
-    hourly: <Hourly data={data} />,
-    projects: <Projects data={data} />,
-    models: <Models data={data} />,
-    sessions: <Sessions data={data} />,
-    trends: <Trends data={data} rawLines={rawLines} />,
-    cache: <Cache data={data} />,
+  const handleNavigate = (p: Page) => {
+    setPage(p);
+    if (p !== 'project-detail') setSelectedProjectSlug(null);
+  };
+
+  const openProject = (slug: string) => {
+    setSelectedProjectSlug(slug);
+    setPage('project-detail');
+  };
+
+  const renderPage = () => {
+    switch (page) {
+      case 'overview': return <Overview data={data} />;
+      case 'daily': return <Daily data={data} rawLines={rawLines} dateRange={dateRange} />;
+      case 'hourly': return <Hourly data={data} />;
+      case 'projects': return <Projects data={data} onOpenProject={openProject} />;
+      case 'project-detail':
+        return (
+          <ProjectDetail
+            data={data}
+            slug={selectedProjectSlug}
+            onBack={() => handleNavigate('projects')}
+          />
+        );
+      case 'models': return <Models data={data} />;
+      case 'sessions': return <Sessions data={data} />;
+      case 'trends': return <Trends data={data} rawLines={rawLines} />;
+      case 'cache': return <Cache data={data} />;
+    }
   };
 
   return (
     <div style={{ display: 'flex', height: '100vh', overflow: 'hidden' }}>
-      <Sidebar page={page} onNavigate={setPage} />
+      <Sidebar page={page} onNavigate={handleNavigate} />
       <div style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
         <TopBar
           loading={loading}
@@ -74,9 +100,9 @@ export default function App() {
         <main style={{ flex: 1, overflow: 'auto', padding: '24px' }}>
           {loading && !data ? (
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100%', color: 'var(--text2)' }}>
-              Loading usage data...
+              {t('app.loading')}
             </div>
-          ) : pages[page]}
+          ) : renderPage()}
         </main>
       </div>
     </div>

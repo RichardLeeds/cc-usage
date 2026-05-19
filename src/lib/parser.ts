@@ -17,6 +17,10 @@ interface RawRecord {
       output_tokens?: number;
       cache_creation_input_tokens?: number;
       cache_read_input_tokens?: number;
+      cache_creation?: {
+        ephemeral_5m_input_tokens?: number;
+        ephemeral_1h_input_tokens?: number;
+      };
       server_tool_use?: {
         web_search_requests?: number;
         web_fetch_requests?: number;
@@ -30,6 +34,12 @@ function slugToName(slug: string): string {
     .split('/')
     .filter(Boolean)
     .pop() || slug;
+}
+
+function slugToPath(slug: string): string {
+  // Reconstruct an absolute path from a cwd-derived slug.
+  // Slug was built by `cwd.replace(/\//g, '-').replace(/^-/, '')`, so prepending '/' inverts it.
+  return '/' + slug.replace(/-/g, '/');
 }
 
 function getDateRange(range: DateRangeValue): { start: Date; end: Date } | null {
@@ -67,9 +77,31 @@ export function parseAndAggregate(
 
     const inputTokens = usage.input_tokens || 0;
     const outputTokens = usage.output_tokens || 0;
-    const cacheWriteTokens = usage.cache_creation_input_tokens || 0;
+
+    // Split cache writes by TTL when available; fall back to legacy field as 5m.
+    const totalCacheWrite = usage.cache_creation_input_tokens || 0;
+    const cw5m = usage.cache_creation?.ephemeral_5m_input_tokens;
+    const cw1h = usage.cache_creation?.ephemeral_1h_input_tokens;
+    let cacheWrite5mTokens: number;
+    let cacheWrite1hTokens: number;
+    if (cw5m !== undefined || cw1h !== undefined) {
+      cacheWrite5mTokens = cw5m || 0;
+      cacheWrite1hTokens = cw1h || 0;
+    } else {
+      cacheWrite5mTokens = totalCacheWrite;
+      cacheWrite1hTokens = 0;
+    }
+    const cacheWriteTokens = cacheWrite5mTokens + cacheWrite1hTokens;
     const cacheReadTokens = usage.cache_read_input_tokens || 0;
-    const cost = calcCost(model, inputTokens, outputTokens, cacheWriteTokens, cacheReadTokens);
+
+    const cost = calcCost(
+      model,
+      inputTokens,
+      outputTokens,
+      cacheWrite5mTokens,
+      cacheWrite1hTokens,
+      cacheReadTokens,
+    );
     const projectSlug = obj.cwd
       ? obj.cwd.replace(/\//g, '-').replace(/^-/, '')
       : (obj.sessionId || 'unknown');
@@ -83,11 +115,36 @@ export function parseAndAggregate(
       inputTokens,
       outputTokens,
       cacheWriteTokens,
+      cacheWrite5mTokens,
+      cacheWrite1hTokens,
       cacheReadTokens,
       cost,
       webSearchRequests: usage.server_tool_use?.web_search_requests || 0,
       webFetchRequests: usage.server_tool_use?.web_fetch_requests || 0,
     });
+  }
+
+  // Build path-prefix consolidation: each raw slug → its canonical (shortest path-prefix) slug.
+  const allSlugs = Array.from(new Set(records.map(r => r.projectSlug)));
+  const allPaths = allSlugs.map(s => ({ slug: s, path: slugToPath(s) }))
+    .sort((a, b) => a.path.length - b.path.length);
+  const canonicalSlugOf = new Map<string, string>();
+  for (const { slug, path } of allPaths) {
+    let canonical = slug;
+    for (const ancestor of allPaths) {
+      if (ancestor.slug === slug) break;
+      if (path === ancestor.path) continue;
+      if (path.startsWith(ancestor.path + '/')) { canonical = ancestor.slug; break; }
+    }
+    canonicalSlugOf.set(slug, canonical);
+  }
+
+  // Sub-project per-slug accumulator (for subPaths field on canonical projects).
+  const subAccum = new Map<string, { slug: string; name: string; cost: number }>();
+  for (const r of records) {
+    const sub = subAccum.get(r.projectSlug) || { slug: r.projectSlug, name: r.projectName, cost: 0 };
+    sub.cost += r.cost;
+    subAccum.set(r.projectSlug, sub);
   }
 
   // Daily aggregation
@@ -122,15 +179,18 @@ export function parseAndAggregate(
     h.cost += r.cost;
     h.totalTokens += r.inputTokens + r.outputTokens;
 
-    // Project
-    if (!projectMap.has(r.projectSlug)) {
-      projectMap.set(r.projectSlug, {
-        slug: r.projectSlug, name: r.projectName, cost: 0,
+    // Project — aggregated under the canonical (shortest-prefix) slug.
+    const canonSlug = canonicalSlugOf.get(r.projectSlug) || r.projectSlug;
+    const canonName = canonSlug === r.projectSlug ? r.projectName : slugToName(canonSlug);
+    if (!projectMap.has(canonSlug)) {
+      projectMap.set(canonSlug, {
+        slug: canonSlug, name: canonName, cost: 0,
         inputTokens: 0, outputTokens: 0, cacheWriteTokens: 0, cacheReadTokens: 0,
         totalTokens: 0, sessions: 0, lastActive: r.timestamp, models: {}, dailyCosts: [],
+        subPaths: [],
       });
     }
-    const proj = projectMap.get(r.projectSlug)!;
+    const proj = projectMap.get(canonSlug)!;
     proj.cost += r.cost;
     proj.inputTokens += r.inputTokens;
     proj.outputTokens += r.outputTokens;
@@ -152,10 +212,10 @@ export function parseAndAggregate(
     m.cacheReadTokens += r.cacheReadTokens;
     m.totalTokens += r.inputTokens + r.outputTokens + r.cacheWriteTokens + r.cacheReadTokens;
 
-    // Session
+    // Session — also tagged with canonical project slug for grouping.
     if (!sessionMap.has(r.sessionId)) {
       sessionMap.set(r.sessionId, {
-        sessionId: r.sessionId, projectSlug: r.projectSlug, projectName: r.projectName,
+        sessionId: r.sessionId, projectSlug: canonSlug, projectName: canonName,
         model: r.model, startTime: r.timestamp, endTime: r.timestamp,
         cost: 0, inputTokens: 0, outputTokens: 0, cacheWriteTokens: 0, cacheReadTokens: 0,
         totalTokens: 0, messageCount: 0, webSearchRequests: 0, webFetchRequests: 0,
@@ -175,6 +235,19 @@ export function parseAndAggregate(
     if (r.timestamp > sess.endTime) sess.endTime = r.timestamp;
   }
 
+  // Attach subPaths (raw slug summary) onto each canonical project.
+  const subPathsByCanon = new Map<string, { slug: string; name: string; cost: number }[]>();
+  for (const sub of subAccum.values()) {
+    const canon = canonicalSlugOf.get(sub.slug) || sub.slug;
+    if (!subPathsByCanon.has(canon)) subPathsByCanon.set(canon, []);
+    subPathsByCanon.get(canon)!.push(sub);
+  }
+  for (const [canonSlug, subs] of subPathsByCanon) {
+    const proj = projectMap.get(canonSlug);
+    if (!proj) continue;
+    proj.subPaths = subs.sort((a, b) => b.cost - a.cost);
+  }
+
   // Count unique sessions per day/hour/project/model
   const sessionsByDay = new Map<string, Set<string>>();
   const sessionsByHour = new Map<number, Set<string>>();
@@ -183,12 +256,13 @@ export function parseAndAggregate(
   for (const r of records) {
     const dateKey = format(parseISO(r.timestamp), 'yyyy-MM-dd');
     const hour = parseISO(r.timestamp).getHours();
+    const canonSlug = canonicalSlugOf.get(r.projectSlug) || r.projectSlug;
     if (!sessionsByDay.has(dateKey)) sessionsByDay.set(dateKey, new Set());
     sessionsByDay.get(dateKey)!.add(r.sessionId);
     if (!sessionsByHour.has(hour)) sessionsByHour.set(hour, new Set());
     sessionsByHour.get(hour)!.add(r.sessionId);
-    if (!sessionsByProject.has(r.projectSlug)) sessionsByProject.set(r.projectSlug, new Set());
-    sessionsByProject.get(r.projectSlug)!.add(r.sessionId);
+    if (!sessionsByProject.has(canonSlug)) sessionsByProject.set(canonSlug, new Set());
+    sessionsByProject.get(canonSlug)!.add(r.sessionId);
     if (!sessionsByModel.has(r.model)) sessionsByModel.set(r.model, new Set());
     sessionsByModel.get(r.model)!.add(r.sessionId);
   }
@@ -237,6 +311,10 @@ export function filterByDateRange(data: AggregatedData, range: DateRangeValue): 
           input_tokens: r.inputTokens,
           output_tokens: r.outputTokens,
           cache_creation_input_tokens: r.cacheWriteTokens,
+          cache_creation: {
+            ephemeral_5m_input_tokens: r.cacheWrite5mTokens,
+            ephemeral_1h_input_tokens: r.cacheWrite1hTokens,
+          },
           cache_read_input_tokens: r.cacheReadTokens,
           server_tool_use: {
             web_search_requests: r.webSearchRequests,

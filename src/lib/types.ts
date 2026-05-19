@@ -6,7 +6,9 @@ export interface UsageRecord {
   model: string;
   inputTokens: number;
   outputTokens: number;
-  cacheWriteTokens: number;
+  cacheWriteTokens: number;    // total cache writes (5m + 1h) — for display
+  cacheWrite5mTokens: number;  // 5-minute ephemeral cache writes
+  cacheWrite1hTokens: number;  // 1-hour ephemeral cache writes
   cacheReadTokens: number;
   cost: number;
   webSearchRequests: number;
@@ -44,6 +46,9 @@ export interface ProjectStat {
   lastActive: string;
   models: Record<string, number>; // model -> cost
   dailyCosts: DailyStat[];
+  // Path-prefix consolidation: original cwd-derived slugs that fold into this project,
+  // sorted by their individual cost desc. Includes the canonical slug itself.
+  subPaths: { slug: string; name: string; cost: number }[];
 }
 
 export interface ModelStat {

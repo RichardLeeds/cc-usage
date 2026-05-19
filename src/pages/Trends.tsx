@@ -6,9 +6,10 @@ import {
 import type { AggregatedData } from '../lib/types';
 import Card from '../components/ui/Card';
 import StatCard from '../components/ui/StatCard';
-import { fmt$, fmtTokens, Empty } from '../components/ui/helpers';
+import { fmt$, Empty } from '../components/ui/helpers';
 import { parseAndAggregate } from '../lib/parser';
 import { format, parseISO, subDays } from 'date-fns';
+import { useT } from '../i18n/LocaleContext';
 
 interface Props { data: AggregatedData | null; rawLines: string[] }
 
@@ -23,9 +24,10 @@ function movingAvg(arr: number[], window: number): (number | null)[] {
 }
 
 export default function Trends({ data, rawLines }: Props) {
+  const t = useT();
   const [window, setWindow] = useState<Window>('30d');
 
-  if (!data) return <Empty message="Loading..." />;
+  if (!data) return <Empty message={t('app.loadingShort')} />;
 
   const days = window === '7d' ? 7 : window === '30d' ? 30 : 90;
   const filtered = parseAndAggregate(rawLines, { type: window });
@@ -35,13 +37,12 @@ export default function Trends({ data, rawLines }: Props) {
   const ma7 = movingAvg(costs, 7);
 
   const chartData = daily.map((d, i) => ({
-    date: format(parseISO(d.date), window === '7d' ? 'MM/dd' : 'MM/dd'),
+    date: format(parseISO(d.date), 'MM/dd'),
     cost: +d.cost.toFixed(4),
     tokens: Math.round((d.inputTokens + d.outputTokens) / 1000),
     ma7: ma7[i] !== null ? +ma7[i]!.toFixed(4) : null,
   }));
 
-  // Compare current period vs previous period
   const now = new Date();
   const prevStart = subDays(now, days * 2);
   const prevEnd = subDays(now, days);
@@ -57,14 +58,14 @@ export default function Trends({ data, rawLines }: Props) {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 14 }}>
-        <StatCard label={`${window} Total`} value={fmt$(currCost)} trend={periodTrend} sub={`vs prev ${window}`} />
-        <StatCard label="Daily Average" value={fmt$(avgCost)} sub={`over ${daily.length} days`} />
-        <StatCard label="Peak Day" value={maxDay?.date ? format(parseISO(maxDay.date), 'MM/dd') : '-'} sub={fmt$(maxDay?.cost || 0)} color="var(--red)" />
-        <StatCard label="Lowest Day" value={minDay?.date ? format(parseISO(minDay.date), 'MM/dd') : '-'} sub={fmt$(minDay?.cost || 0)} color="var(--green)" />
+        <StatCard label={t('trends.windowTotal', { w: window })} value={fmt$(currCost)} trend={periodTrend} sub={t('trends.windowTotal.sub', { w: window })} />
+        <StatCard label={t('trends.dailyAvg')} value={fmt$(avgCost)} sub={t('trends.dailyAvg.sub', { n: daily.length })} />
+        <StatCard label={t('trends.peakDay')} value={maxDay?.date ? format(parseISO(maxDay.date), 'MM/dd') : '-'} sub={fmt$(maxDay?.cost || 0)} color="var(--red)" />
+        <StatCard label={t('trends.lowestDay')} value={minDay?.date ? format(parseISO(minDay.date), 'MM/dd') : '-'} sub={fmt$(minDay?.cost || 0)} color="var(--green)" />
       </div>
 
       <Card
-        title="Cost Trend with 7-Day Moving Average"
+        title={t('trends.cardCost')}
         action={
           <div style={{ display: 'flex', gap: 4 }}>
             {(['7d', '30d', '90d'] as Window[]).map(w => (
@@ -78,7 +79,7 @@ export default function Trends({ data, rawLines }: Props) {
           </div>
         }
       >
-        {chartData.length === 0 ? <Empty /> : (
+        {chartData.length === 0 ? <Empty message={t('app.empty')} /> : (
           <ResponsiveContainer width="100%" height={260}>
             <LineChart data={chartData} margin={{ top: 5, right: 10, left: 0, bottom: 0 }}>
               <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
@@ -88,19 +89,19 @@ export default function Trends({ data, rawLines }: Props) {
                 tickFormatter={v => `$${v}`} width={55} />
               <Tooltip
                 contentStyle={{ background: 'var(--bg3)', border: '1px solid var(--border)', borderRadius: 6, fontSize: 12 }}
-                formatter={(v: number, name: string) => [`$${v}`, name === 'cost' ? 'Daily Cost' : '7-Day Avg']}
+                formatter={(v: number, name: string) => [`$${v}`, name === 'cost' ? t('trends.tooltip.daily') : t('trends.tooltip.ma7')]}
               />
               <Legend wrapperStyle={{ fontSize: 12, color: 'var(--text2)' }} />
-              <ReferenceLine y={avgCost} stroke="var(--yellow)" strokeDasharray="4 4" label={{ value: 'avg', fill: 'var(--yellow)', fontSize: 10 }} />
-              <Line type="monotone" dataKey="cost" stroke="var(--accent)" strokeWidth={1.5} dot={false} name="cost" opacity={0.7} />
-              <Line type="monotone" dataKey="ma7" stroke="var(--green)" strokeWidth={2.5} dot={false} name="7d avg" connectNulls />
+              <ReferenceLine y={avgCost} stroke="var(--yellow)" strokeDasharray="4 4" label={{ value: t('trends.legend.avg'), fill: 'var(--yellow)', fontSize: 10 }} />
+              <Line type="monotone" dataKey="cost" stroke="var(--accent)" strokeWidth={1.5} dot={false} name={t('trends.legend.cost')} opacity={0.7} />
+              <Line type="monotone" dataKey="ma7" stroke="var(--green)" strokeWidth={2.5} dot={false} name={t('trends.legend.ma7')} connectNulls />
             </LineChart>
           </ResponsiveContainer>
         )}
       </Card>
 
-      <Card title="Token Volume Trend">
-        {chartData.length === 0 ? <Empty /> : (
+      <Card title={t('trends.cardTokens')}>
+        {chartData.length === 0 ? <Empty message={t('app.empty')} /> : (
           <ResponsiveContainer width="100%" height={180}>
             <LineChart data={chartData} margin={{ top: 5, right: 10, left: 0, bottom: 0 }}>
               <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
@@ -110,7 +111,7 @@ export default function Trends({ data, rawLines }: Props) {
                 tickFormatter={v => `${v}K`} width={45} />
               <Tooltip
                 contentStyle={{ background: 'var(--bg3)', border: '1px solid var(--border)', borderRadius: 6, fontSize: 12 }}
-                formatter={(v: number) => [`${v}K`, 'Tokens']}
+                formatter={(v: number) => [`${v}K`, t('daily.tooltip.tokens')]}
               />
               <Line type="monotone" dataKey="tokens" stroke="var(--blue)" strokeWidth={2} dot={false} />
             </LineChart>
